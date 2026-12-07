@@ -191,7 +191,7 @@ Validates standalone Open-Core plugin isolation (`AI_PORTAL_EDITION=open-core`),
 cd backend
 ../venv/bin/python -m unittest discover -s tests -v
 ```
-All suites execute cleanly offline without requiring external network connectivity and run automatically on push/PR via GitHub Actions CI across Python 3.9, 3.11, and 3.12.
+All suites execute cleanly offline without requiring external network connectivity and run automatically on push/PR via GitHub Actions CI across Python 3.10, 3.11, and 3.12.
 
 ### 2. Live `cURL` Governance & AIOps Verification
 ```bash
