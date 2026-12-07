@@ -103,6 +103,10 @@ _images_dir = _resolve_frontend_dir() / "public" / "images"
 if _images_dir.is_dir():
     app.mount("/images", StaticFiles(directory=str(_images_dir)), name="portal_images")
 
+_dist_assets_dir = _resolve_frontend_dir() / "dist" / "assets"
+if _dist_assets_dir.is_dir():
+    app.mount("/assets", StaticFiles(directory=str(_dist_assets_dir)), name="portal_dist_assets")
+
 
 class ChatMessage(BaseModel):
     role: str = Field(..., description="Message role: system, user, or assistant")
@@ -352,10 +356,15 @@ async def list_audit_ledger() -> Dict[str, Any]:
 @app.get("/", response_class=HTMLResponse, tags=["Executive SPA"])
 async def serve_executive_portal_spa() -> HTMLResponse:
     """
-    Serves the React 18 + Tailwind CSS Single-Page Application directly from
-    `frontend/src/` on port 8000 so the portal is immediately accessible via
-    the browser (`http://localhost:8000/`).
+    Serves the React 18 + Tailwind CSS Single-Page Application.
+    If pre-compiled Vite production assets exist in `frontend/dist/index.html` (e.g. Docker multi-stage
+    or air-gapped production deployment), serves them directly with zero external CDN dependencies.
+    Otherwise, falls back to the development on-the-fly Babel bundle.
     """
+    dist_index = _resolve_frontend_dir() / "dist" / "index.html"
+    if dist_index.is_file():
+        return HTMLResponse(content=dist_index.read_text(encoding="utf-8"), status_code=200)
+
     frontend_src = _resolve_frontend_dir() / "src"
     jsx_files = [
         frontend_src / "components" / "AegisChatWidget.jsx",

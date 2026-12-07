@@ -37,23 +37,36 @@ _DAILY_SALT_STATE: Dict[str, str] = {"day": "", "salt": ""}
 _SALT_LOCK = threading.Lock()
 
 
-def hash_client_session(raw_ip: str) -> str:
-    """Computes an irreversible, daily-rotating salted hash (zero raw IP storage)."""
+def derive_domain_key(master_secret: str, domain: str) -> bytes:
+    """Derives a domain-separated cryptographic key (NIST SP 800-108 / RFC 5869 pattern)."""
+    return hmac.new(master_secret.encode("utf-8"), f"ai_portal:{domain}:v1".encode("utf-8"), hashlib.sha256).digest()
+
+
+def get_daily_salt(master_secret: str = "") -> str:
+    """Returns a deterministic daily salt tied to the master secret, or thread-safe random rotation."""
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    secret = master_secret or os.getenv("PORTAL_MASTER_KEY", "").strip()
+    if secret and secret != "change-me-in-production-k8s-secret":
+        return hmac.new(secret.encode("utf-8"), f"daily_salt:{today}".encode("utf-8"), hashlib.sha256).hexdigest()[:16]
     with _SALT_LOCK:
         if _DAILY_SALT_STATE["day"] != today:
             _DAILY_SALT_STATE["day"] = today
             _DAILY_SALT_STATE["salt"] = secrets.token_hex(16)
-        salt = _DAILY_SALT_STATE["salt"]
+        return _DAILY_SALT_STATE["salt"]
+
+
+def hash_client_session(raw_ip: str, master_secret: str = "") -> str:
+    """Computes an irreversible, daily-rotating salted hash (zero raw IP storage)."""
+    salt = get_daily_salt(master_secret)
     digest = hashlib.sha256(f"{salt}:{raw_ip}".encode("utf-8")).hexdigest()[:10]
     return f"anon-{digest}"
 
 
-def extract_session_hash(request: Request) -> str:
+def extract_session_hash(request: Request, master_secret: str = "") -> str:
     """Extracts forwarded client IP (Cloud Run / K8s ingress) and hashes immediately."""
     xff = request.headers.get("x-forwarded-for", "")
     raw_ip = xff.split(",")[0].strip() if xff else (request.client.host if request.client else "0.0.0.0")
-    return hash_client_session(raw_ip)
+    return hash_client_session(raw_ip, master_secret)
 
 
 def extract_access_key(request: Request) -> str:
@@ -68,10 +81,11 @@ def extract_access_key(request: Request) -> str:
 
 
 def sign_invite_payload(payload: Dict[str, Any], master_secret: str) -> str:
-    """Mints a stateless HMAC-SHA256 Magic Invite token (`INV1.<b64>.<sig>`)."""
+    """Mints a stateless HMAC-SHA256 Magic Invite token (`INV1.<b64>.<sig>`) using domain-derived key."""
+    key = derive_domain_key(master_secret, "magic_invite")
     raw_json = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     b64_body = base64.urlsafe_b64encode(raw_json).decode("ascii").rstrip("=")
-    sig = hmac.new(master_secret.encode("utf-8"), b64_body.encode("ascii"), hashlib.sha256).hexdigest()[:32]
+    sig = hmac.new(key, b64_body.encode("ascii"), hashlib.sha256).hexdigest()[:32]
     return f"INV1.{b64_body}.{sig}"
 
 
@@ -83,8 +97,9 @@ def verify_signed_invite_token(token: str, master_secret: str) -> Optional[Dict[
     if len(parts) != 3:
         return None
     _, b64_body, provided_sig = parts
+    key = derive_domain_key(master_secret, "magic_invite")
     expected_sig = hmac.new(
-        master_secret.encode("utf-8"),
+        key,
         b64_body.encode("ascii"),
         hashlib.sha256,
     ).hexdigest()[:32]
