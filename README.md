@@ -7,6 +7,7 @@
 [![React 18](https://img.shields.io/badge/Frontend-React_18_Portal-61DAFB?style=flat-square&logo=react&logoColor=black)]()
 [![AIOps](https://img.shields.io/badge/AIOps-Prometheus_%2B_Grafana-E6522C?style=flat-square&logo=prometheus&logoColor=white)]()
 [![Compliance](https://img.shields.io/badge/Governance-HIPAA_%7C_EU_AI_Act_%7C_ISO_42001_%7C_SOC2-10B981?style=flat-square)]()
+[![CI](https://github.com/AI-Governance-Lab/ai-operations-portal/actions/workflows/ci.yml/badge.svg)](https://github.com/AI-Governance-Lab/ai-operations-portal/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-All_Rights_Reserved_(Evaluation_Only)-F59E0B?style=flat-square)](LICENSE)
 [![Portfolio](https://img.shields.io/badge/Status-Solo_Maintained_Portfolio_(No_External_PRs)-64748B?style=flat-square)](#solo-maintained-portfolio--contribution-policy)
 [![Maintainer](https://img.shields.io/badge/Maintainer-Marian_Ropota_(LinkedIn)-0A66C2?style=flat-square&logo=linkedin)](https://www.linkedin.com/in/marian-rop)
@@ -107,6 +108,10 @@ flowchart LR
 
 ```text
 ai-operations-portal/
+├── .github/
+│   └── workflows/
+│       ├── ci.yml                   # Automated Multi-Python CI (3.9, 3.11, 3.12)
+│       └── portfolio-readonly.yml   # Solo portfolio read-only PR guard
 ├── backend/
 │   ├── src/
 │   │   ├── main.py                  # FastAPI governance gateway & SPA server
@@ -117,9 +122,11 @@ ai-operations-portal/
 │   │   ├── aiops_metrics.py         # Prometheus /metrics & psutil runtime saturation
 │   │   ├── litellm_bridge.py        # Pluggable LiteLLM catalog & routing bridge
 │   │   ├── portal_assistant.py      # AEGIS dual-mode (Normal / SME) concierge
-│   │   └── security_guard.py        # 3-tier access policy, CSPRNG key & rate shield
+│   │   └── security_guard.py        # 3-tier access policy, HKDF domain separation & rate shield
 │   ├── tests/
-│   │   └── test_open_core_plugin_loader.py  # Automated contract & security tests
+│   │   ├── test_open_core_plugin_loader.py  # Automated contract & security tests
+│   │   ├── test_audit_ledger.py             # SHA-256 hash chaining & genesis tests
+│   │   └── test_security_guard.py           # HKDF domain keys, session shield & invite tests
 │   ├── config.yaml                  # LiteLLM routing, FinOps caps & Prometheus hooks
 │   └── requirements.txt
 ├── frontend/
@@ -134,7 +141,7 @@ ai-operations-portal/
 ├── prtscr&logs/
 │   ├── 01_health_and_edition.md ... 06_unit_test_suite_verification.md
 │   └── pictures/                    # 6 HD UI, FinOps, Privacy, Jury & AIOps captures
-├── Dockerfile                       # Root non-root (UID 1001:0) container build
+├── Dockerfile                       # Multi-stage air-gapped non-root (UID 1001:0) container build
 └── README.md
 ```
 
@@ -152,8 +159,10 @@ LITELLM_DEFAULT_MODEL=gemini-3.8-flash
 LITELLM_DEFAULT_JUDGES=gemini-3.8-flash,ministral-14b-latest,nvidia/nemotron-3.5-lightning-30b-a3b
 ```
 
-### 1. Google Cloud Run (1-Command Stateless Public Demo or Private VPC)
-The root `Dockerfile` bundles FastAPI + React 18 UI into a single non-root container (`USER 1001:0`) honoring `${PORT}`:
+### 1. Google Cloud Run & Air-Gapped Appliance (Multi-Stage Build)
+The root `Dockerfile` uses a hardened multi-stage build:
+- **Stage 1 (`frontend-builder`)**: Uses `node:20-alpine` to pre-compile the React 18 SPA into `frontend/dist/`, removing all runtime external CDN dependencies (`cdn.tailwindcss.com`, `unpkg.com`) for strict air-gapped networks.
+- **Stage 2 (`runtime`)**: Minimal `python:3.11-slim` container running non-root (`USER 1001:0`) that mounts pre-compiled assets directly onto FastAPI while honoring `${PORT}`:
 ```bash
 gcloud run deploy ai-operations-portal \
   --source . \
@@ -176,12 +185,13 @@ kubectl apply -f deploy/k8s/deployment.yaml
 
 ## Automated Unit Tests & Live API Verification
 
-### 1. Run the Backend Regression & Security Test Suite
-Validates standalone Open-Core plugin isolation (`AI_PORTAL_EDITION=open-core`), health/edition/metrics/SPA endpoints, AEGIS dual-mode (`normal` vs. `sme`) responses, and CSPRNG `PORTAL_MASTER_KEY` protection:
+### 1. Run the Backend Regression & Security Test Suite (`10/10 Tests Passing`)
+Validates standalone Open-Core plugin isolation (`AI_PORTAL_EDITION=open-core`), health/edition/metrics/SPA endpoints, AEGIS dual-mode (`normal` vs. `sme`) responses, SHA-256 cryptographic chaining, HKDF domain key separation, and CSPRNG `PORTAL_MASTER_KEY` protection:
 ```bash
 cd backend
 ../venv/bin/python -m unittest discover -s tests -v
 ```
+All suites execute cleanly offline without requiring external network connectivity and run automatically on push/PR via GitHub Actions CI across Python 3.9, 3.11, and 3.12.
 
 ### 2. Live `cURL` Governance & AIOps Verification
 ```bash
