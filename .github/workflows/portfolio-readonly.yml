@@ -22,7 +22,7 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body: "Thank you for your interest in **AI Operations Portal**.\n\nThis repository is a **solo-maintained personal architectural portfolio** (All Rights Reserved — Evaluation Only). External pull requests and outside code contributions are not accepted."
+              body: "Thank you for your interest in **AI Operations Portal**.\n\nThis repository is a **solo-maintained personal portfolio project**, so external pull requests aren't accepted. You're welcome to open an issue or fork it under the Apache 2.0 license."
             });
             await github.rest.pulls.update({
               owner: context.repo.owner,
